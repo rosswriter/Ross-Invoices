@@ -5,7 +5,7 @@ import * as P from "./pdf.js";
 import * as F from "./files.js";
 import { EDITION } from "./edition.js";
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.3.0";
 const TERMS = [["On receipt", 0], ["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60]];
 const EST_TERMS = [["No end date", 0], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90]];
 const METHODS = ["Bank transfer", "Cash", "Cheque", "PayPal", "Card", "Other"];
@@ -69,13 +69,26 @@ function field(label, input, hint) {
     hint ? h("span", { class: "hint" }, hint) : null);
 }
 
-function select(options, value, onchange) {
-  const s = h("select", { onchange });
+// addNew: [label, async fn] puts "+ New client…" (say) as the last choice; choosing it
+// runs fn (which makes the new one and selects it), and otherwise leaves the choice as it was.
+const NEW = "__new__";
+function select(options, value, onchange, addNew) {
+  let before = String(value ?? "");
+  const s = h("select", { onchange: async (e) => {
+    if (addNew && s.value === NEW) {
+      s.value = before;
+      await addNew[1]();
+      return;
+    }
+    before = s.value;
+    if (onchange) onchange(e);
+  }, onfocus: () => { if (s.value !== NEW) before = s.value; } });
   for (const [v, label] of options) {
     const o = h("option", { value: v ?? "" }, label);
     if (String(v ?? "") === String(value ?? "")) o.selected = true;
     s.append(o);
   }
+  if (addNew) s.append(h("option", { value: NEW, class: "add-new" }, addNew[0]));
   return s;
 }
 
@@ -547,13 +560,14 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
   const number = h("input", { type: "text", value: inv ? inv.number : st.nextNumber(kind) });
   let clientSel;
   const clientWrap = h("div", { class: "with-btn" });
+  const newClient = async () => {
+    const c = await editClient(null);
+    if (c) { fillClients(c.id); clientChanged(); }
+  };
   const fillClients = (sel) => {
     clientSel = select([["", "— choose a client —"], ...st.clients().map((c) => [c.id, c.name])], sel ?? "",
-      () => clientChanged());
-    clientWrap.replaceChildren(clientSel, h("button", { type: "button", class: "small", onclick: async () => {
-      const c = await editClient(null);
-      if (c) { fillClients(c.id); clientChanged(); }
-    } }, "New…"));
+      () => clientChanged(), ["+ New client…", newClient]);
+    clientWrap.replaceChildren(clientSel, h("button", { type: "button", class: "small", onclick: newClient }, "New…"));
   };
   fillClients(inv ? inv.client_id : (opts.client_id ?? ""));
   const issue = h("input", { type: "date", value: inv ? inv.issue_date : M.todayIso() });
@@ -586,12 +600,14 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
   let accountSel;
   const accWrap = h("div", { class: "with-btn" });
   const accText = h("div", { class: "muted small-text" });
+  const newAccount = async () => {
+    const a = await editAccount(null);
+    if (a) { fillAccounts(a.id); accountChanged(true); }
+  };
   const fillAccounts = (sel) => {
-    accountSel = select(accountOptions(sel, "(no payment details)"), sel ?? "", () => accountChanged(true));
-    accWrap.replaceChildren(accountSel, h("button", { type: "button", class: "small", onclick: async () => {
-      const a = await editAccount(null);
-      if (a) { fillAccounts(a.id); accountChanged(true); }
-    } }, "New…"));
+    accountSel = select(accountOptions(sel, "(no payment details)"), sel ?? "", () => accountChanged(true),
+      ["+ New payment account…", newAccount]);
+    accWrap.replaceChildren(accountSel, h("button", { type: "button", class: "small", onclick: newAccount }, "New…"));
   };
   fillAccounts(inv ? inv.account_id : d.account || "");
   const tax = h("input", { type: "text", inputmode: "decimal", class: "narrow",
@@ -604,15 +620,17 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
   // the job it belongs to (when jobs are switched on)
   let jobSel = null;
   const jobWrap = h("div", { class: "with-btn" });
+  const newJob = async () => {
+    const first = lines.find((r) => r.desc.value.trim());
+    const id = await editJob(null, { client_id: clientSel.value ? +clientSel.value : null,
+      name: first ? first.desc.value.trim().split("\n")[0].slice(0, 60) : "" });
+    if (id) fillJobs(id);
+  };
   const fillJobs = (sel) => {
     const open = st.jobs().filter((j) => j.status !== "done" || j.id === +sel);
-    jobSel = select([["", "(not part of a job)"], ...open.map((j) => [j.id, j.name])], sel ?? "");
-    jobWrap.replaceChildren(jobSel, h("button", { type: "button", class: "small", onclick: async () => {
-      const first = lines.find((r) => r.desc.value.trim());
-      const id = await editJob(null, { client_id: clientSel.value ? +clientSel.value : null,
-        name: first ? first.desc.value.trim().split("\n")[0].slice(0, 60) : "" });
-      if (id) fillJobs(id);
-    } }, "New…"));
+    jobSel = select([["", "(not part of a job)"], ...open.map((j) => [j.id, j.name])], sel ?? "", null,
+      ["+ New job…", newJob]);
+    jobWrap.replaceChildren(jobSel, h("button", { type: "button", class: "small", onclick: newJob }, "New…"));
   };
   if (s.use_jobs) fillJobs(inv ? inv.job_id ?? "" : (opts.job_id ?? ""));
   const showAcc = h("input", { type: "checkbox", checked: inv ? !!inv.show_account : false });
@@ -749,10 +767,6 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
 
   async function pickService() {
     const svs = st.services();
-    if (!svs.length) {
-      await infoBox("No services yet: add them on the Services page. You can still type a line yourself.");
-      return;
-    }
     const groups = {};
     for (const sv of svs) (groups[sv.category || "Other"] ||= []).push(sv);
     const names = Object.keys(groups).sort((a, b) => (a === "Other") - (b === "Other") || a.localeCompare(b));
@@ -764,8 +778,12 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
           sub: M.fmt(sv.price, currency.value) + (sv.unit ? " per " + sv.unit.replace(/s$/, "") : "") });
       }
     }
-    const sid = await actions("Add a Service", items);
-    const sv = sid != null && st.service(sid);
+    // 1.3.0: a service not in the list yet can be typed in here; it's kept in Services
+    items.unshift({ icon: "✎", label: "New service…", value: NEW,
+      sub: svs.length ? "Type it in now; it's kept for next time" : "None yet: type the first one in now" },
+    svs.length ? null : undefined);
+    const sid = await actions("Add a Service", items.filter((x) => x !== undefined));
+    const sv = sid === NEW ? await editService(null) : sid != null && st.service(sid);
     if (!sv) return;
     const last = lines[lines.length - 1];
     if (last && !last.desc.value.trim()) { lines.pop(); last.el.remove(); }

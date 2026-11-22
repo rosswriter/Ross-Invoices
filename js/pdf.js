@@ -206,7 +206,7 @@ export function accountLines(acc) {
 function stampOf(inv, partCol) {
   if (inv.total > 0n && inv.balance <= 0n) return ["PAID", C.GREEN];
   if (inv.paid > 0n) return ["PART PAID", partCol];
-  return ["UNPAID", C.RED];
+  return null;            // 1.3.0: nothing printed on an unpaid invoice (it used to say UNPAID)
 }
 
 const lineAmt = (it) => M.lineAmount(it.quantity, it.unit_price);
@@ -298,9 +298,11 @@ function paintClassic(pen, inv, s) {
     my += 15;
   }
   if (inv.show_stamp !== false && !est) {
-    const [stamp, col] = stampOf(inv, C.ACCENT);
-    pen.text(right, my + 3, stamp, font(10.5, "bold"), col, "right");
-    my += 15;
+    const st_ = stampOf(inv, C.ACCENT);
+    if (st_) {
+      pen.text(right, my + 3, st_[0], font(10.5, "bold"), st_[1], "right");
+      my += 15;
+    }
   }
 
   const c = inv.client || {};
@@ -476,9 +478,11 @@ function paintCircles(pen, inv, s) {
     my += 13 + 11.5 * (vl.length - 1);
   }
   if (inv.show_stamp !== false && !est) {
-    const [stamp, col] = stampOf(inv, C.ORANGE);
-    pen.text(right - 6, my + 2, stamp, font(9, "bold"), col, "right");
-    my += 15;
+    const st_ = stampOf(inv, C.ORANGE);
+    if (st_) {
+      pen.text(right - 6, my + 2, st_[0], font(9, "bold"), st_[1], "right");
+      my += 15;
+    }
   }
   my += 8;
   const c = inv.client || {};
