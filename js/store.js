@@ -309,8 +309,8 @@ export class Store {
       this.data.clients.filter((c) => c.account === aid).length];
   }
 
-  async deleteAccount(aid) {
-    if (this.accountInUse(aid)[0]) return false;
+  async deleteAccount(aid, anyway = false) {     // 1.3.2: in use: only when asked (its invoices keep their copy)
+    if (this.accountInUse(aid)[0] && !anyway) return false;
     this.settings.accounts = this.settings.accounts.filter((a) => a.id !== aid);
     if (this.settings.defaults.account === aid) {
       const live = this.accounts(false);
@@ -362,8 +362,15 @@ export class Store {
 
   clientInvoiceCount(cid) { return this.data.invoices.filter((i) => i.client_id === +cid).length; }
 
-  async deleteClient(cid) {
-    if (this.clientInvoiceCount(cid)) return false;
+  clientEstimateCount(cid) { return (this.data.estimates || []).filter((e) => e.client_id === +cid).length; }
+
+  // 1.3.2: any client can be deleted; their invoices and estimates keep the name and address printed on them
+  // (each keeps its own copy), unless withDocuments: then those go too
+  async deleteClient(cid, withDocuments = false) {
+    if (withDocuments) {
+      this.data.invoices = this.data.invoices.filter((i) => i.client_id !== +cid);
+      this.data.estimates = (this.data.estimates || []).filter((e) => e.client_id !== +cid);
+    }
     this.data.clients = this.data.clients.filter((c) => c.id !== +cid);
     await this.save();
     return true;
@@ -437,8 +444,9 @@ export class Store {
   // The client's and the account's details are copied into the invoice, so
   // later changes to them leave it as it was.
   async saveInvoice(inv, items) {
-    const c = this.client(inv.client_id) || {};
-    const acc = this.account(inv.account_id) || {};
+    // (1.3.2: a client or account deleted since: the copy the invoice already has)
+    const c = this.client(inv.client_id) || (inv.client && typeof inv.client === "object" ? inv.client : null) || {};
+    const acc = this.account(inv.account_id) || (inv.account_id && inv.account && typeof inv.account === "object" ? inv.account : null) || {};
     const row = {
       number: String(inv.number || "").trim(),
       client_id: inv.client_id == null ? null : +inv.client_id,
@@ -542,8 +550,8 @@ export class Store {
   static EST_STATUSES = [["draft", "Draft"], ["sent", "Sent"], ["accepted", "Accepted"], ["declined", "Declined"]];
 
   async saveEstimate(est, items) {
-    const c = this.client(est.client_id) || {};
-    const acc = this.account(est.account_id) || {};
+    const c = this.client(est.client_id) || (est.client && typeof est.client === "object" ? est.client : null) || {};
+    const acc = this.account(est.account_id) || (est.account_id && est.account && typeof est.account === "object" ? est.account : null) || {};
     const row = {
       number: String(est.number || "").trim(),
       client_id: est.client_id == null ? null : +est.client_id,

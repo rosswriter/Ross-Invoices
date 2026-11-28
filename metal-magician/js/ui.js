@@ -5,7 +5,7 @@ import * as P from "./pdf.js";
 import * as F from "./files.js";
 import { EDITION } from "./edition.js";
 
-export const VERSION = "1.3.1";
+export const VERSION = "1.3.2";
 const TERMS = [["On receipt", 0], ["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60]];
 const EST_TERMS = [["No end date", 0], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90]];
 const METHODS = ["Bank transfer", "Cash", "Cheque", "PayPal", "Card", "Other"];
@@ -587,7 +587,10 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
     if (c) { fillClients(c.id); clientChanged(); }
   };
   const fillClients = (sel) => {
-    clientSel = select([["", "— choose a client —"], ...st.clients().map((c) => [c.id, c.name])], sel ?? "",
+    // (1.3.2: a client deleted since stays this invoice's, by its own copy of the name)
+    const goneC = inv && inv.client_id != null && !st.client(inv.client_id) && inv.client && inv.client.name
+      ? [[inv.client_id, `${inv.client.name} (no longer on your list)`]] : [];
+    clientSel = select([["", "— choose a client —"], ...st.clients().map((c) => [c.id, c.name]), ...goneC], sel ?? "",
       () => clientChanged(), ["+ New client…", newClient]);
     clientWrap.replaceChildren(clientSel, h("button", { type: "button", class: "small", onclick: newClient }, "New…"));
   };
@@ -627,7 +630,9 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
     if (a) { fillAccounts(a.id); accountChanged(true); }
   };
   const fillAccounts = (sel) => {
-    accountSel = select(accountOptions(sel, "(no payment details)"), sel ?? "", () => accountChanged(true),
+    const goneA = inv && inv.account_id && !st.account(inv.account_id) && inv.account && inv.account.name
+      ? [[inv.account_id, `${inv.account.name} (no longer on your list)`]] : [];
+    accountSel = select([...accountOptions(sel, "(no payment details)"), ...goneA], sel ?? "", () => accountChanged(true),
       ["+ New payment account…", newAccount]);
     accWrap.replaceChildren(accountSel, h("button", { type: "button", class: "small", onclick: newAccount }, "New…"));
   };
@@ -669,7 +674,7 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
     recalc();
   }
   function accountChanged(fromUser) {
-    const a = st.account(accountSel.value);
+    const a = st.account(accountSel.value) || (inv && accountSel.value && accountSel.value === inv.account_id ? inv.account : null);
     accText.textContent = a ? (a.lines || []).map((l) => l[1]).filter(Boolean).slice(0, 3).join(" · ") : "";
     if (a && a.currency && fromUser) { currency.value = a.currency; recalc(); }
   }
@@ -749,12 +754,13 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
     }).filter((x) => x.description);
   }
   function draft() {
-    const c = st.client(clientSel.value) || {};
+    const c = st.client(clientSel.value) || (inv && clientSel.value && +clientSel.value === inv.client_id ? inv.client : null) || {};
+    const acc = st.account(accountSel.value) || (inv && accountSel.value && accountSel.value === inv.account_id ? inv.account : null) || {};
     const out = { number: number.value.trim(), client_id: clientSel.value ? +clientSel.value : null,
       client: Object.fromEntries(["name", "address", "email", "phone"].map((k) => [k, c[k] || ""])),
       issue_date: issue.value || M.todayIso(),
       currency: currency.value, tax_rate: M.parseAmount(tax.value), tax_label: taxLabel.value.trim() || "Tax",
-      account_id: accountSel.value || "", account: st.account(accountSel.value) || {}, notes: notes.value.trim(),
+      account_id: accountSel.value || "", account: acc, notes: notes.value.trim(),
       items: current(), payments: inv && !est ? inv.payments : [], reference: reference.value.trim(),
       job_id: jobSel && jobSel.value ? +jobSel.value : (s.use_jobs ? null : inv ? inv.job_id ?? null : null) };
     if (inv && !est) out.from_estimate = inv.from_estimate ?? null;
@@ -1242,20 +1248,35 @@ function pageClients(main) {
 }
 
 async function clientMenu(c) {
-  const n = st.clientInvoiceCount(c.id);
+  const n = st.clientInvoiceCount(c.id), m = st.clientEstimateCount(c.id);
+  const docs = [n ? `${n} invoice${n === 1 ? "" : "s"}` : "", m ? `${m} estimate${m === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
   const v = await actions(c.name, [
     { icon: "✎", label: "Change", value: "edit" },
     { icon: "+", label: "New Invoice for this client", value: "inv" },
     null,
-    { icon: "✕", label: "Delete Client…", value: "del", danger: true, disabled: n > 0,
-      sub: n ? `Has ${n} invoice(s), so it stays` : "" },
+    { icon: "✕", label: "Delete Client…", value: "del", danger: true, sub: docs ? `Has ${docs}` : "" },
   ]);
   if (v === "edit") { if (await editClient(c)) render(); }
   else if (v === "inv") {
     await editInvoice(null);
-  } else if (v === "del" && (await confirmBox(`Delete ${c.name}?`, "Delete", "Keep", true))) {
-    await st.deleteClient(c.id);
-    render();
+  } else if (v === "del") {
+    if (!docs) {
+      if (await confirmBox(`Delete ${c.name}?`, "Delete", "Keep", true)) { await st.deleteClient(c.id); render(); }
+      return;
+    }
+    // 1.3.2: a client with invoices or estimates can be deleted too: keep those (they show the name and address
+    // printed on them), or delete them with the client
+    const how = await actions(`Delete ${c.name}?`, [
+      { icon: "✕", label: `Delete, keep their ${n ? "invoices" : "estimates"}`, value: "keep",
+        sub: `${docs} kept, with the name and address printed on them` },
+      { icon: "✕", label: `Delete with their ${docs}…`, value: "all", danger: true, sub: "Gone for good" },
+      { icon: "✓", label: "Keep the client", value: null },
+    ]);
+    if (how === "keep") { await st.deleteClient(c.id); render(); }
+    else if (how === "all" && (await confirmBox(`Delete ${c.name} and their ${docs}, for good?`, "Delete", "Keep", true))) {
+      await st.deleteClient(c.id, true);
+      render();
+    }
   }
 }
 
@@ -1387,8 +1408,8 @@ async function accountMenu(a) {
     { icon: a.retired ? "↺" : "⏸", label: a.retired ? "Bring Back" : "Retire",
       sub: a.retired ? "" : "Kept on old invoices, gone from the lists", value: "retire" },
     null,
-    { icon: "✕", label: "Delete…", value: "del", danger: true, disabled: n > 0,
-      sub: n ? `Used on ${n} invoice(s): retire it instead` : (m ? `${m} client(s) will go back to your usual account` : "") },
+    { icon: "✕", label: "Delete…", value: "del", danger: true,
+      sub: n ? `On ${n} invoice(s): they keep its details (retiring is usually better)` : (m ? `${m} client(s) will go back to your usual account` : "") },
   ]);
   if (v === "edit") { if (await editAccount(a)) render(); }
   else if (v === "dup") { await st.duplicateAccount(a.id); render(); }
@@ -1401,8 +1422,9 @@ async function accountMenu(a) {
     }
     await st.saveAccount(a);
     render();
-  } else if (v === "del" && (await confirmBox(`Delete the account ${a.name}?`, "Delete", "Keep", true))) {
-    await st.deleteAccount(a.id);
+  } else if (v === "del" && (await confirmBox(n ? `Delete the account ${a.name}? It's on ${n} invoice(s): they keep the details printed on them.`
+    : `Delete the account ${a.name}?`, "Delete", "Keep", true))) {
+    await st.deleteAccount(a.id, true);
     render();
   }
 }

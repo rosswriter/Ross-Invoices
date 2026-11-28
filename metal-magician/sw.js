@@ -2,7 +2,7 @@
 // A new version (a new CACHE name) is fetched in the background and used the
 // next time the app is opened.
 const PREFIX = "metal-magician-";   // each edition has its own
-const CACHE = PREFIX + "1.3.1";
+const CACHE = PREFIX + "1.3.2";
 const FILES = [
   "./", "index.html", "manifest.webmanifest", "css/app.css", "css/edition.css",
   "js/app.js", "js/edition.js", "js/ui.js", "js/store.js", "js/money.js", "js/pdf.js", "js/files.js",
