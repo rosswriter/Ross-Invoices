@@ -395,7 +395,7 @@ function paintClassic(pen, inv, s) {
   const note = String(inv.notes || "").trim();
   const fnote = font(8.6, "italic");
   const noteLines = note ? wrap(note, fnote, width) : [];
-  const H = { heading: 17, title: 15, gap: 6, colon: 13.6, dash: 13.6, plain: 13.6 };
+  const H = { heading: 17, title: 15.5, gap: 6, colon: 14.6, dash: 14.6, plain: 14.6 };   // 1.3.1: larger
   const bh = block.reduce((h, [k]) => h + H[k], 0) + (thanks ? 26 : 0);
   const nh = 12 * noteLines.length + (noteLines.length ? 8 : 0);
   const footTop = A4_H - BOTTOM - 4;
@@ -407,14 +407,14 @@ function paintClassic(pen, inv, s) {
   let py = wantTop + 10;
   for (const [kind, val] of block) {
     if (kind === "heading") { pen.text(MARGIN, py, val.toUpperCase(), font(10, "bold"), C.ACCENT); py += 17; }
-    else if (kind === "title") { pen.text(MARGIN, py, val, font(10, "bold"), C.BLACK); py += 15; }
+    else if (kind === "title") { pen.text(MARGIN, py, val, font(10.5, "bold"), C.BLACK); py += 15.5; }
     else if (kind === "gap") py += 6;
     else if (kind === "colon") {
-      const w = pen.text(MARGIN, py, val[0].toUpperCase().replace(/:+$/, "") + ":", font(9.2, "semibold"), C.BLACK);
-      pen.text(MARGIN + w + 4, py, val[1], font(9.2), C.BLACK);
-      py += 13.6;
-    } else if (kind === "dash") { pen.text(MARGIN, py, `${val[0]} – ${val[1]}`, font(9.5), C.BLACK); py += 13.6; }
-    else { pen.text(MARGIN, py, val, font(9.5), C.BLACK); py += 13.6; }
+      const w = pen.text(MARGIN, py, val[0].toUpperCase().replace(/:+$/, "") + ":", font(10, "semibold"), C.BLACK);
+      pen.text(MARGIN + w + 4, py, val[1], font(10), C.BLACK);
+      py += 14.6;
+    } else if (kind === "dash") { pen.text(MARGIN, py, `${val[0]} – ${val[1]}`, font(10.2), C.BLACK); py += 14.6; }
+    else { pen.text(MARGIN, py, val, font(10.2), C.BLACK); py += 14.6; }
   }
   if (thanks) { py += 12; pen.text(MARGIN, py, thanks, font(10, "bold"), C.BLACK); py += 14; }
   let ny = wantTop === MARGIN ? Math.max(footTop - nh + 8, py + 18) : footTop - nh + 8;
@@ -575,7 +575,8 @@ function paintCircles(pen, inv, s) {
   const block = accountLines(!est || inv.show_account ? (inv.account || {}) : {});
   if (block.length && block[0][0] !== "heading") block.unshift(["heading", "Payment info"]);
   const thanks = s.thanks || "";
-  const H = { heading: 20, title: 13, gap: 9, colon: 12, dash: 12, plain: 12 };
+  const H = { heading: 20, title: 14.5, gap: 9, colon: 13.5, dash: 13.5, plain: 13.5 };
+  const fpay = font(9.4);     // 1.3.1: the payment details darker and a little larger (were 8.4 pt grey)
   const bh = block.reduce((h, [k]) => h + H[k], 0) + (thanks ? 24 : 0);
   const footTop = A4_H - BOTTOM - 4;
   let wantTop = footTop - bh;
@@ -589,11 +590,11 @@ function paintCircles(pen, inv, s) {
       pen.ellipse(Mg, py - 9, 11, 11, C.ORANGE);
       pen.text(Mg + 17, py, val.toUpperCase(), font(10, "bold"), C.INK);
       py += 20;
-    } else if (kind === "title") { pen.text(Mg, py, val, fb, C.INK); py += 13; }
+    } else if (kind === "title") { pen.text(Mg, py, val, font(9.4, "bold"), C.INK); py += 14.5; }
     else if (kind === "gap") py += 9;
-    else if (kind === "colon") { pen.text(Mg, py, `${val[0].replace(/:+$/, "")}: ${val[1]}`, f8, C.SOFT); py += 12; }
-    else if (kind === "dash") { pen.text(Mg, py, `${val[0]} – ${val[1]}`, f8, C.SOFT); py += 12; }
-    else { pen.text(Mg, py, val, f8, C.SOFT); py += 12; }
+    else if (kind === "colon") { pen.text(Mg, py, `${val[0].replace(/:+$/, "")}: ${val[1]}`, fpay, C.INK); py += 13.5; }
+    else if (kind === "dash") { pen.text(Mg, py, `${val[0]} – ${val[1]}`, fpay, C.INK); py += 13.5; }
+    else { pen.text(Mg, py, val, fpay, C.INK); py += 13.5; }
   }
   if (thanks) { py += 12; pen.text(Mg, py, thanks, font(9.5, "bold"), C.INK); }
 }

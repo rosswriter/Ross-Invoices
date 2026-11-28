@@ -5,7 +5,7 @@ import * as P from "./pdf.js";
 import * as F from "./files.js";
 import { EDITION } from "./edition.js";
 
-export const VERSION = "1.3.0";
+export const VERSION = "1.3.1";
 const TERMS = [["On receipt", 0], ["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60]];
 const EST_TERMS = [["No end date", 0], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90]];
 const METHODS = ["Bank transfer", "Cash", "Cheque", "PayPal", "Card", "Other"];
@@ -407,6 +407,27 @@ async function pdfBytes(inv) {
   return P.makePdf(inv, st.settings);
 }
 
+// 1.3.1: after Save and Make PDF, where it went, and the PDF to see or share (a browser can't open the
+// Files app at a folder, so these are the nearest: See it shows the pages here, as the PDF has them; Share hands
+// the file to Files, Drive, email…).
+// Settings can turn the question off (web_after_pdf "nothing": just a note of where it went).
+async function afterPdf(inv, bytes) {
+  if (!bytes) return;
+  const where = savePdf.lastWhere || "";
+  if (st.settings.web_after_pdf === "nothing") { toast(where, 7000); return; }
+  const word = inv.kind === "estimate" ? EW() : "Invoice";
+  const name = st.pdfName(inv);
+  const v = await actions(`${word} ${inv.number} is saved as a PDF`, [
+    { icon: "▤", label: "See it", value: "open", sub: where },
+    F.canShareFiles() ? { icon: "↗", label: "Share or send it…", value: "share", sub: "Files, Drive, email, WhatsApp…" } : null,
+    { icon: "✓", label: "Close", value: null },
+  ].filter(Boolean));
+  if (v === "open") await preview(inv);
+  else if (v === "share") {
+    try { await F.sharePdf(bytes, name, `${word} ${inv.number}`, ""); } catch (e) { /* cancelled */ }
+  }
+}
+
 async function savePdf(inv, quiet = false) {
   const est = inv.kind === "estimate";
   try {
@@ -416,6 +437,7 @@ async function savePdf(inv, quiet = false) {
     const saved = (await st.kvGet("pdfSaved")) || {};
     saved[(est ? "e" : "") + inv.id] = M.todayIso();
     await st.kvSet("pdfSaved", saved);
+    savePdf.lastWhere = where;
     if (!quiet) toast(where, 7000);
     return bytes;
   } catch (e) {
@@ -599,7 +621,7 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
   const currency = select(currencyOptions(), inv ? inv.currency : d.currency || "GBP", () => recalc());
   let accountSel;
   const accWrap = h("div", { class: "with-btn" });
-  const accText = h("div", { class: "muted small-text" });
+  const accText = h("div", { class: "acc-details" });     // 1.3.1: dark and a little larger (was muted, small)
   const newAccount = async () => {
     const a = await editAccount(null);
     if (a) { fillAccounts(a.id); accountChanged(true); }
@@ -787,8 +809,14 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
     if (!sv) return;
     const last = lines[lines.length - 1];
     if (last && !last.desc.value.trim()) { lines.pop(); last.el.remove(); }
-    addLine({ description: sv.description || sv.name, quantity: "1", unit: sv.unit, unit_price: sv.price });
+    const row = addLine({ description: sv.description || sv.name, quantity: "1", unit: sv.unit, unit_price: sv.price });
     recalc();
+    // 1.3.1: the fee, ready to type in for this invoice (its usual price chosen, so typing replaces it)
+    requestAnimationFrame(() => {
+      row.price.focus();
+      row.price.select();
+      row.el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
   }
 
   const body = h("div", { class: "editor" },
@@ -839,7 +867,7 @@ async function editInvoice(inv, kind = inv && inv.kind === "estimate" ? "estimat
   if (!v) return;
   render();
   const saved = est ? st.estimate(v.id) : st.invoice(v.id);
-  if (v.pdf) await savePdf(saved);
+  if (v.pdf) await afterPdf(saved, await savePdf(saved, true));
   else toast(`${Word} ${saved.number} saved.`);
 }
 
@@ -1564,6 +1592,10 @@ async function pageSettings(main) {
 
   // PDFs
   const folder = await F.folderHandle(st);
+  const afterSel = h("select", { onchange: async () => { st.settings.web_after_pdf = afterSel.value; await st.save(); toast("Saved."); } },
+    h("option", { value: "ask" }, "Offer to open or share it"), h("option", { value: "nothing" }, "Just say where it was saved"));
+  afterSel.value = st.settings.web_after_pdf === "nothing" ? "nothing" : "ask";
+  pdfInfo.append(field("After Save and Make PDF", afterSel));
   if (F.canPickFolder) {
     pdfInfo.append(h("p", {}, folder ? ["PDFs are saved in ", h("b", {}, folder.name), ", in a folder for each year."] :
       "No folder chosen yet: PDFs go to your Downloads. Choose a folder to keep them together, a folder for each year inside it."),
